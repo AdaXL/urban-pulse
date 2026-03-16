@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+
+# Android/IntelliJ
+.idea/
+*.iml
+.gradle/
+build/
+local.properties
+.DS_Store
