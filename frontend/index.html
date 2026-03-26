@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Urban Pulse — Boston</title>
+
+  <!-- MapLibre GL JS (free, no token needed) -->
+  <link href="https://unpkg.com/maplibre-gl@4.1.2/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.1.2/dist/maplibre-gl.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:         #08090d;
+      --panel:      #0d0f17;
+      --border:     #1e2235;
+      --accent:     #00d4ff;
+      --green:      #00ff87;
+      --red:        #ff2244;
+      --orange:     #ff8800;
+      --yellow:     #ffd600;
+      --purple:     #7c3aed;
+      --text:       #cdd6f4;
+      --text-dim:   #6c7086;
+      --header-h:   52px;
+      --sidebar-w:  360px;
+      --bar-h:      52px;
+      --font:       'Courier New', monospace;
+    }
+
+    html, body { height: 100%; overflow: hidden; background: var(--bg); font-family: var(--font); color: var(--text); }
+
+    #app {
+      display: grid; height: 100vh;
+      grid-template-rows: var(--header-h) 1fr var(--bar-h);
+      grid-template-columns: var(--sidebar-w) 1fr;
+      grid-template-areas: "header header" "sidebar map" "bar bar";
+    }
+
+    /* ── Header ─────────────────────────────────────── */
+    #header {
+      grid-area: header;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+    }
+    .logo { display: flex; align-items: center; gap: 10px; }
+    .logo-text { font-size: 18px; font-weight: bold; letter-spacing: 3px; color: var(--accent); }
+    .logo-sub  { font-size: 11px; color: var(--text-dim); letter-spacing: 1px; }
+    .header-center { display: flex; gap: 12px; align-items: center; }
+    .mode-badge {
+      font-size: 10px; letter-spacing: 1px; padding: 3px 8px;
+      border-radius: 3px; border: 1px solid;
+    }
+    .mode-live { color: var(--green);  border-color: var(--green);  }
+    .mode-sim  { color: var(--yellow); border-color: var(--yellow); }
+    .header-right { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--text-dim); }
+    #clock { color: var(--text); font-size: 13px; letter-spacing: 1px; }
+    .pulse-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--green);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%,100% { opacity:1; box-shadow: 0 0 0 0 rgba(0,255,135,.4); }
+      50%      { opacity:.7; box-shadow: 0 0 0 6px rgba(0,255,135,0); }
+    }
+
+    /* ── Sidebar ─────────────────────────────────────── */
+    #sidebar {
+      grid-area: sidebar;
+      display: flex; flex-direction: column;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .section { border-bottom: 1px solid var(--border); padding: 14px; flex-shrink: 0; }
+    .section-title {
+      font-size: 10px; letter-spacing: 2px; color: var(--accent);
+      text-transform: uppercase; margin-bottom: 10px;
+    }
+    #query-input {
+      width: 100%; background: #13151f; border: 1px solid var(--border);
+      color: var(--text); font-family: var(--font); font-size: 13px;
+      padding: 10px 12px; border-radius: 4px; resize: none; height: 60px;
+      outline: none; transition: border-color .2s;
+    }
+    #query-input:focus { border-color: var(--accent); }
+    .query-actions { display: flex; gap: 8px; margin-top: 8px; }
+    #send-btn {
+      flex: 1; background: var(--accent); color: #000;
+      border: none; font-family: var(--font); font-size: 12px;
+      font-weight: bold; letter-spacing: 2px; padding: 8px 0;
+      border-radius: 4px; cursor: pointer; transition: opacity .2s;
+    }
+    #send-btn:hover { opacity: .85; }
+    #send-btn:disabled { opacity: .4; cursor: default; }
+    .suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .suggestion {
+      font-size: 10px; padding: 4px 8px; border-radius: 3px;
+      border: 1px solid var(--border); color: var(--text-dim);
+      cursor: pointer; transition: all .15s; letter-spacing: .5px;
+    }
+    .suggestion:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* Chat log */
+    #chat-log {
+      flex: 1; overflow-y: auto; padding: 12px;
+      display: flex; flex-direction: column; gap: 10px;
+      min-height: 0;
+    }
+    #chat-log::-webkit-scrollbar { width: 4px; }
+    #chat-log::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    .msg { font-size: 12px; line-height: 1.6; }
+    .msg-label { font-size: 10px; letter-spacing: 1px; margin-bottom: 3px; opacity: .6; }
+    .msg-body  { background: #13151f; border-radius: 4px; padding: 8px 10px; border-left: 2px solid; }
+    .msg-user   .msg-body { border-color: var(--accent); }
+    .msg-agent  .msg-body { border-color: var(--green); }
+    .msg-system .msg-body { border-color: var(--border); }
+    .msg-error  .msg-body { border-color: var(--red); color: var(--red); }
+    .typing { display:flex; gap:4px; align-items:center; padding:4px; }
+    .typing span {
+      width:6px; height:6px; border-radius:50%; background:var(--green);
+      animation: blink 1.2s ease-in-out infinite;
+    }
+    .typing span:nth-child(2) { animation-delay:.2s; }
+    .typing span:nth-child(3) { animation-delay:.4s; }
+    @keyframes blink { 0%,100%{opacity:.3} 50%{opacity:1} }
+
+    /* Events feed */
+    #events-feed { max-height: 130px; overflow-y: auto; }
+    #events-feed::-webkit-scrollbar { width: 3px; }
+    #events-feed::-webkit-scrollbar-thumb { background: var(--border); }
+    .event-item {
+      font-size: 11px; color: var(--text-dim); padding: 4px 0;
+      border-bottom: 1px solid #1a1c27;
+    }
+    .event-item:last-child { border-bottom: none; }
+    .event-new { color: var(--text); animation: fadeIn .4s; }
+    @keyframes fadeIn { from{opacity:0;transform:translateY(-4px)} to{opacity:1} }
+
+    /* ── Map ─────────────────────────────────────────── */
+    #map { grid-area: map; position: relative; }
+    #maplibre { position: absolute; inset: 0; }
+    .map-overlay {
+      position: absolute; z-index: 5;
+      background: rgba(13,15,23,.88);
+      border: 1px solid var(--border);
+      border-radius: 6px; padding: 10px 14px;
+      font-size: 11px;
+    }
+    #layer-controls { top: 14px; right: 14px; min-width: 160px; }
+    .layer-toggle { display:flex; align-items:center; gap:8px; margin:5px 0; cursor:pointer; }
+    .layer-toggle input { accent-color: var(--accent); cursor:pointer; }
+    #map-legend { bottom: 14px; right: 14px; }
+    .legend-row { display:flex; align-items:center; gap:8px; margin:4px 0; }
+    .legend-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+
+    /* ── Status bar ──────────────────────────────────── */
+    #bar {
+      grid-area: bar;
+      display: flex; align-items: center;
+      background: var(--panel); border-top: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .stat-block {
+      display:flex; align-items:center; gap:10px;
+      padding: 0 18px; height:100%;
+      border-right: 1px solid var(--border); font-size:12px;
+    }
+    .stat-block:last-child { border-right:none; margin-left:auto; }
+    .stat-label { color:var(--text-dim); font-size:10px; letter-spacing:1px; }
+    .stat-value { color:var(--text); }
+    .stat-icon  { font-size:16px; }
+    .pill {
+      font-size:10px; padding:2px 8px; border-radius:10px; font-weight:bold;
+    }
+    .pill-clear  { background:#00ff8722; color:var(--green); }
+    .pill-mod    { background:#ff880022; color:var(--orange); }
+    .pill-heavy  { background:#ff224422; color:var(--red); }
+
+    .maplibregl-ctrl-logo { display:none !important; }
+    .maplibregl-ctrl-attrib { font-size:9px !important; opacity:.4; }
+    .maplibregl-popup-content {
+      background: var(--panel) !important; color: var(--text) !important;
+      font-family: var(--font) !important; font-size: 11px !important;
+      border: 1px solid var(--border) !important; border-radius: 4px !important;
+    }
+    .maplibregl-popup-tip { border-top-color: var(--border) !important; }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Header -->
+  <header id="header">
+    <div class="logo">
+      <svg width="28" height="28" viewBox="0 0 32 32" fill="none">
+        <circle cx="16" cy="16" r="14" stroke="#00d4ff" stroke-width="1.5"/>
+        <circle cx="16" cy="16" r="6" fill="#00d4ff" opacity="0.2"/>
+        <circle cx="16" cy="16" r="2" fill="#00d4ff"/>
+        <line x1="16" y1="2" x2="16" y2="9" stroke="#00d4ff" stroke-width="1.2"/>
+        <line x1="16" y1="23" x2="16" y2="30" stroke="#00d4ff" stroke-width="1.2"/>
+        <line x1="2" y1="16" x2="9" y2="16" stroke="#00d4ff" stroke-width="1.2"/>
+        <line x1="23" y1="16" x2="30" y2="16" stroke="#00d4ff" stroke-width="1.2"/>
+      </svg>
+      <div>
+        <div class="logo-text">URBAN PULSE</div>
+        <div class="logo-sub">BOSTON, MA — AI INTELLIGENCE LAYER</div>
+      </div>
+    </div>
+    <div class="header-center">
+      <span class="mode-badge mode-sim" id="badge-weather">SIM WEATHER</span>
+      <span class="mode-badge mode-sim" id="badge-traffic">SIM TRAFFIC</span>
+      <span class="mode-badge mode-sim" id="badge-llm">SIM LLM</span>
+    </div>
+    <div class="header-right">
+      <div class="pulse-dot"></div>
+      <span>LIVE</span>
+      <span id="clock">--:--:--</span>
+    </div>
+  </header>
+
+  <!-- Sidebar -->
+  <aside id="sidebar">
+    <div class="section">
+      <div class="section-title">▸ Agent Query</div>
+      <textarea id="query-input" placeholder="Ask about Boston urban conditions…&#10;e.g. Where are the rain delays?"></textarea>
+      <div class="query-actions">
+        <button id="send-btn" onclick="sendQuery()">▶ ANALYZE</button>
+      </div>
+      <div class="suggestions">
+        <span class="suggestion" onclick="usePrompt(this)">Rain delays?</span>
+        <span class="suggestion" onclick="usePrompt(this)">Traffic hotspots</span>
+        <span class="suggestion" onclick="usePrompt(this)">Incident report</span>
+        <span class="suggestion" onclick="usePrompt(this)">Seaport flooding risk</span>
+        <span class="suggestion" onclick="usePrompt(this)">Morning commute status</span>
+      </div>
+    </div>
+
+    <div id="chat-log">
+      <div class="msg msg-system">
+        <div class="msg-label">SYSTEM</div>
+        <div class="msg-body">Urban Pulse online. Streaming live traffic simulation for Boston. Submit a query to activate the AI agent.</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">▸ Live Incidents</div>
+      <div id="events-feed">
+        <div class="event-item">Waiting for events…</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Map -->
+  <main id="map">
+    <div id="maplibre"></div>
+
+    <div class="map-overlay" id="layer-controls">
+      <div class="section-title" style="margin-bottom:8px">▸ Layers</div>
+      <label class="layer-toggle"><input type="checkbox" id="chk-traffic" checked onchange="toggleLayerGroup('traffic')"> Traffic</label>
+      <label class="layer-toggle"><input type="checkbox" id="chk-weather" checked onchange="toggleLayerGroup('weather')"> Weather Zones</label>
+      <label class="layer-toggle"><input type="checkbox" id="chk-choke"   checked onchange="toggleLayerGroup('choke')"> Chokepoints</label>
+      <label class="layer-toggle"><input type="checkbox" id="chk-events"  checked onchange="toggleLayerGroup('incidents')"> Incidents</label>
+    </div>
+
+    <div class="map-overlay" id="map-legend">
+      <div class="section-title" style="margin-bottom:6px">▸ Traffic Speed</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#ff2244"></div><span>Severe (&lt;10 mph)</span></div>
+      <div class="legend-row"><div class="legend-dot" style="background:#ff8800"></div><span>Heavy (10–20 mph)</span></div>
+      <div class="legend-row"><div class="legend-dot" style="background:#ffd600"></div><span>Moderate (20–35 mph)</span></div>
+      <div class="legend-row"><div class="legend-dot" style="background:#00ff87"></div><span>Clear (&gt;35 mph)</span></div>
+    </div>
+  </main>
+
+  <!-- Status bar -->
+  <footer id="bar">
+    <div class="stat-block">
+      <span class="stat-icon">🌡</span>
+      <div><div class="stat-label">WEATHER</div><div class="stat-value" id="stat-weather">Loading…</div></div>
+    </div>
+    <div class="stat-block">
+      <span class="stat-icon">🚦</span>
+      <div><div class="stat-label">WORST TRAFFIC</div><div class="stat-value" id="stat-traffic">--</div></div>
+    </div>
+    <div class="stat-block">
+      <span class="stat-icon">📡</span>
+      <div><div class="stat-label">HOTSPOTS</div><div class="stat-value" id="stat-hotspots">--</div></div>
+    </div>
+    <div class="stat-block">
+      <span class="stat-icon">⚠️</span>
+      <div><div class="stat-label">INCIDENTS</div><div class="stat-value" id="stat-events">--</div></div>
+    </div>
+    <div class="stat-block">
+      <div><div class="stat-label">STREAM</div><div class="stat-value" id="stat-ws" style="color:var(--red)">● CONNECTING</div></div>
+    </div>
+  </footer>
+</div>
+
+<script>
+const API  = 'http://localhost:8000';
+const WS   = 'ws://localhost:8000/ws/stream';
+
+// ── Map ────────────────────────────────────────────────────────────────
+const map = new maplibregl.Map({
+  container: 'maplibre',
+  style: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+  center: [-71.0589, 42.3601],
+  zoom: 12.2,
+  pitch: 40,
+  bearing: -10,
+  antialias: true,
+});
+
+map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
+map.addControl(new maplibregl.ScaleControl({ unit: 'imperial' }), 'bottom-left');
+
+const EMPTY_FC = { type: 'FeatureCollection', features: [] };
+
+map.on('load', () => {
+  // Sources
+  ['traffic-src','weather-src','choke-src','incident-src'].forEach(id =>
+    map.addSource(id, { type: 'geojson', data: EMPTY_FC })
+  );
+
+  // Traffic circles
+  map.addLayer({
+    id: 'traffic-layer', type: 'circle', source: 'traffic-src',
+    paint: {
+      'circle-radius': ['interpolate',['linear'],['get','intensity'], 1,6, 20,22],
+      'circle-color': ['interpolate',['linear'],['get','avg_speed'],
+        0,'#ff2244', 10,'#ff8800', 20,'#ffd600', 35,'#00ff87'],
+      'circle-opacity': 0.72,
+      'circle-blur': 0.25,
+    }
+  });
+
+  // Weather fill + outline
+  map.addLayer({
+    id: 'weather-fill', type: 'fill', source: 'weather-src',
+    paint: { 'fill-color': ['get','color'], 'fill-opacity': 0.26 }
+  });
+  map.addLayer({
+    id: 'weather-line', type: 'line', source: 'weather-src',
+    paint: { 'line-color': ['get','color'], 'line-width': 1.5, 'line-opacity': 0.65 }
+  });
+
+  // Chokepoints
+  map.addLayer({
+    id: 'choke-layer', type: 'circle', source: 'choke-src',
+    paint: {
+      'circle-radius': 7,
+      'circle-color': '#7c3aed',
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 1.5,
+      'circle-opacity': 0.9,
+    }
+  });
+
+  // Incidents
+  map.addLayer({
+    id: 'incident-layer', type: 'circle', source: 'incident-src',
+    paint: {
+      'circle-radius': 6,
+      'circle-color': '#ff8800',
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 1,
+      'circle-opacity': 0.88,
+    }
+  });
+
+  // Popups
+  setupPopup('traffic-layer',  f => `<b>${f.properties.neighborhood}</b><br>Avg speed: ${f.properties.avg_speed} mph<br>Vehicles: ${f.properties.intensity}`);
+  setupPopup('weather-fill',   f => `<b>${f.properties.name}</b><br>Risk: ${f.properties.risk_level}`);
+  setupPopup('choke-layer',    f => `<b>${f.properties.name}</b><br>Flood-sensitive: ${f.properties.flood_sensitive ? 'Yes' : 'No'}`);
+  setupPopup('incident-layer', f => `${f.properties.text}`);
+
+  connectWS();
+  fetchInitial();
+  setInterval(updateClock, 1000);
+  updateClock();
+});
+
+function setupPopup(layerId, htmlFn) {
+  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 10 });
+  map.on('mouseenter', layerId, e => {
+    map.getCanvas().style.cursor = 'pointer';
+    popup.setLngLat(e.lngLat).setHTML(htmlFn(e.features[0])).addTo(map);
+  });
+  map.on('mouseleave', layerId, () => {
+    map.getCanvas().style.cursor = '';
+    popup.remove();
+  });
+}
+
+const LAYER_GROUPS = {
+  traffic:   ['traffic-layer'],
+  weather:   ['weather-fill','weather-line'],
+  choke:     ['choke-layer'],
+  incidents: ['incident-layer'],
+};
+
+function toggleLayerGroup(group) {
+  const ids = LAYER_GROUPS[group] || [];
+  ids.forEach(id => {
+    const vis = map.getLayoutProperty(id, 'visibility');
+    map.setLayoutProperty(id, 'visibility', vis === 'none' ? 'visible' : 'none');
+  });
+}
+
+function setSource(srcId, data) {
+  if (map.getSource(srcId)) map.getSource(srcId).setData(data);
+}
+
+// ── WebSocket ──────────────────────────────────────────────────────────
+let ws, wsTimer;
+
+function connectWS() {
+  ws = new WebSocket(WS);
+  ws.onopen  = () => { setWsStatus(true); clearTimeout(wsTimer); };
+  ws.onclose = () => { setWsStatus(false); wsTimer = setTimeout(connectWS, 5000); };
+  ws.onerror = () => ws.close();
+  ws.onmessage = ({ data }) => {
+    const msg = JSON.parse(data);
+    if (msg.type === 'traffic') onTraffic(msg);
+    else if (msg.type === 'weather') onWeather(msg.weather);
+    else if (msg.type === 'events')  onEvents(msg.events);
+  };
+}
+
+function setWsStatus(ok) {
+  const el = document.getElementById('stat-ws');
+  el.textContent = ok ? '● LIVE' : '● CONNECTING';
+  el.style.color  = ok ? 'var(--green)' : 'var(--red)';
+}
+
+function onTraffic(msg) {
+  const hotspots = msg.hotspots || [];
+  setSource('traffic-src', {
+    type: 'FeatureCollection',
+    features: hotspots.map(h => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [h.lon, h.lat] },
+      properties: { intensity: h.intensity, avg_speed: h.avg_speed, neighborhood: h.neighborhood }
+    }))
+  });
+  document.getElementById('stat-hotspots').textContent = `${hotspots.length} zones`;
+
+  const summary = msg.neighborhood_summary || [];
+  if (summary.length) {
+    const w = summary[0];
+    const cls = w.status === 'severe' || w.status === 'heavy' ? 'pill-heavy'
+              : w.status === 'moderate' ? 'pill-mod' : 'pill-clear';
+    document.getElementById('stat-traffic').innerHTML =
+      `<span class="pill ${cls}">${w.status.toUpperCase()}</span> ${w.neighborhood}`;
+  }
+
+  // Update traffic source badge
+  const live = msg.source === 'live';
+  const tb = document.getElementById('badge-traffic');
+  tb.textContent = live ? 'LIVE TRAFFIC' : 'SIM TRAFFIC';
+  tb.className   = `mode-badge ${live ? 'mode-live' : 'mode-sim'}`;
+}
+
+function onWeather(w) {
+  if (!w) return;
+  const ico = { Clear:'☀️', Clouds:'☁️', Rain:'🌧', Drizzle:'🌦', Thunderstorm:'⛈', Snow:'❄️', Fog:'🌫' }[w.condition] || '🌡';
+  document.getElementById('stat-weather').textContent = `${ico} ${w.temp_f}°F ${w.description}`;
+  const live = w.source === 'live';
+  const badge = document.getElementById('badge-weather');
+  badge.textContent = live ? 'LIVE WEATHER' : 'SIM WEATHER';
+  badge.className   = `mode-badge ${live ? 'mode-live' : 'mode-sim'}`;
+}
+
+function onEvents(events) {
+  document.getElementById('stat-events').textContent = `${events.length} active`;
+  const feed = document.getElementById('events-feed');
+  feed.innerHTML = events.slice(0,8).map((e,i) =>
+    `<div class="event-item ${i===0?'event-new':''}">${esc(e.text)}</div>`
+  ).join('');
+  setSource('incident-src', {
+    type: 'FeatureCollection',
+    features: events.filter(e => e.lat != null).map(e => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [e.lon, e.lat] },
+      properties: { text: e.text }
+    }))
+  });
+}
+
+// ── Initial data fetch ─────────────────────────────────────────────────
+async function fetchInitial() {
+  try {
+    const [wRes, hRes] = await Promise.all([
+      fetch(`${API}/api/weather`),
+      fetch(`${API}/health`),
+    ]);
+    onWeather(await wRes.json());
+    const health = await hRes.json();
+    const llmLive = health.modes?.llm === 'live';
+    const lb = document.getElementById('badge-llm');
+    lb.textContent = llmLive ? 'LIVE LLM' : 'SIM LLM';
+    lb.className   = `mode-badge ${llmLive ? 'mode-live' : 'mode-sim'}`;
+
+    const tLive = health.modes?.traffic === 'live';
+    const tb = document.getElementById('badge-traffic');
+    tb.textContent = tLive ? 'LIVE TRAFFIC' : 'SIM TRAFFIC';
+    tb.className   = `mode-badge ${tLive ? 'mode-live' : 'mode-sim'}`;
+  } catch {
+    addMsg('error', 'Cannot reach backend. Is the server running on port 8000?');
+  }
+}
+
+// ── Agent query ────────────────────────────────────────────────────────
+async function sendQuery() {
+  const ta = document.getElementById('query-input');
+  const query = ta.value.trim();
+  if (!query) return;
+
+  const btn = document.getElementById('send-btn');
+  btn.disabled = true;
+  addMsg('user', query);
+  ta.value = '';
+
+  const tid = addTyping();
+
+  try {
+    const res = await fetch(`${API}/api/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    removeTyping(tid);
+    addMsg('agent', data.response);
+    applyLayers(data.layers || []);
+    if (data.weather) onWeather(data.weather);
+  } catch(e) {
+    removeTyping(tid);
+    addMsg('error', `Agent error: ${e.message}`);
+  }
+  btn.disabled = false;
+}
+
+function applyLayers(layers) {
+  // Reset analysis layers
+  setSource('weather-src', EMPTY_FC);
+  setSource('choke-src',   EMPTY_FC);
+  ['weather-fill','weather-line'].forEach(id => map.setLayoutProperty(id, 'visibility', 'visible'));
+  map.setLayoutProperty('choke-layer', 'visibility', 'visible');
+  document.getElementById('chk-weather').checked = true;
+  document.getElementById('chk-choke').checked   = true;
+
+  const allCoords = [];
+
+  layers.forEach(layer => {
+    if (layer.id === 'weather-impact') {
+      setSource('weather-src', layer.data);
+      layer.data.features.forEach(f => allCoords.push(...f.geometry.coordinates[0]));
+    } else if (layer.id === 'chokepoints') {
+      setSource('choke-src', layer.data);
+    } else if (layer.id === 'traffic-hotspots') {
+      setSource('traffic-src', layer.data);
+    } else if (layer.id === 'incidents') {
+      setSource('incident-src', layer.data);
+    }
+  });
+
+  if (allCoords.length) {
+    const lons = allCoords.map(c => c[0]);
+    const lats = allCoords.map(c => c[1]);
+    map.fitBounds(
+      [[Math.min(...lons)-.01, Math.min(...lats)-.01],[Math.max(...lons)+.01, Math.max(...lats)+.01]],
+      { padding: 80, duration: 1200 }
+    );
+  }
+}
+
+// ── Chat helpers ───────────────────────────────────────────────────────
+function addMsg(type, text) {
+  const log  = document.getElementById('chat-log');
+  const div  = document.createElement('div');
+  const cls  = type === 'user' ? 'msg-user' : type === 'agent' ? 'msg-agent' : type === 'error' ? 'msg-error' : 'msg-system';
+  const lbl  = type === 'user' ? 'YOU' : type === 'agent' ? 'URBAN PULSE' : type === 'error' ? 'ERROR' : 'SYSTEM';
+  div.className = `msg ${cls}`;
+  div.innerHTML = `<div class="msg-label">${lbl}</div><div class="msg-body">${esc(text)}</div>`;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function addTyping() {
+  const id = 'typ-' + Date.now();
+  const log = document.getElementById('chat-log');
+  const div = document.createElement('div');
+  div.id = id; div.className = 'msg msg-agent';
+  div.innerHTML = `<div class="msg-label">URBAN PULSE</div><div class="msg-body"><div class="typing"><span></span><span></span><span></span></div></div>`;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+  return id;
+}
+function removeTyping(id) { document.getElementById(id)?.remove(); }
+
+function usePrompt(el) {
+  document.getElementById('query-input').value = el.textContent;
+  document.getElementById('query-input').focus();
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+}
+
+function updateClock() {
+  document.getElementById('clock').textContent =
+    new Date().toLocaleTimeString('en-US',{hour12:false});
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendQuery();
+});
+</script>
+</body>
+</html>
