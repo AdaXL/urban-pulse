@@ -4,6 +4,8 @@ A real-time urban intelligence dashboard for Boston, MA. An AI agent (LangGraph 
 
 ![Urban Pulse](https://img.shields.io/badge/stack-FastAPI%20%7C%20LangGraph%20%7C%20MapLibre-00d4ff?style=flat-square)
 
+![Demo](demo.png)
+
 ---
 
 ## Features
